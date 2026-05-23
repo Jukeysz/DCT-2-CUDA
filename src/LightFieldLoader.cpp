@@ -173,7 +173,7 @@ std::vector<double> LightFieldLoader::calculateBasisWaves(int dimSize) const {
 }
 
 void LightFieldLoader::calculateDctDim() {
-    std::string synth_folder = "../../Stone_Pillars_Outside/global_lightfield_coordinates.csv";
+    std::string synth_folder = "../../Danger/global_lightfield_coordinates.csv";
     getFlattenedSyntheticLF(synth_folder);
 
     for (auto& sample : flattenedLf) {

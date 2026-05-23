@@ -99,7 +99,7 @@ __global__ void dct4d_x_kernel(const double* d_input, double* d_output,
                     int global_w = ANGULAR_OFFSET_W + w;
 
                     if (in_bounds) {
-                        int input_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+                        int input_idx = global_w * W_stride + global_z * Z_stride + global_y*Y_stride + global_x *X_stride;
                         d_input_smem[threadIdx.y][threadIdx.x] = d_input[input_idx];
                     }
 
@@ -115,7 +115,6 @@ __global__ void dct4d_x_kernel(const double* d_input, double* d_output,
                         d_output[output_idx] = sum * normalizer;
                     }
 
-                    // sync before next view
                     __syncthreads();
                 }
             }
@@ -392,13 +391,23 @@ void apply_dct1d_7x7x8x8_SMEM_gpu(double* data,
     // gpuErrchk(cudaDeviceSynchronize());
 
     // Timed run
-    cudaEvent_t start_event, stop_event;
+    cudaEvent_t start_event, stop_event, start_memread, end_memread, start_memwrite, end_memwrite, start_kernels, end_kernels;
     gpuErrchk(cudaEventCreate(&start_event));
     gpuErrchk(cudaEventCreate(&stop_event));
+		gpuErrchk(cudaEventCreate(&start_memread));
+		gpuErrchk(cudaEventCreate(&end_memread));
+		gpuErrchk(cudaEventCreate(&start_memwrite));
+		gpuErrchk(cudaEventCreate(&end_memwrite));
+		gpuErrchk(cudaEventCreate(&start_kernels));
+		gpuErrchk(cudaEventCreate(&end_kernels));
 
     gpuErrchk(cudaEventRecord(start_event));
-    
+
+    gpuErrchk(cudaEventRecord(start_memread));   
     gpuErrchk(cudaMemcpy(d_data, data, size_data, cudaMemcpyHostToDevice));
+    gpuErrchk(cudaEventRecord(end_memread));
+
+		gpuErrchk(cudaEventRecord(start_kernels));
     dct4d_x_kernel<<<grid_dims, block_dims>>>(d_data, d_output, U, V, S, T);
     gpuErrchk(cudaGetLastError());
     dct4d_y_kernel<<<grid_dims, block_dims>>>(d_output, d_data, U, V, S, T);
@@ -407,19 +416,39 @@ void apply_dct1d_7x7x8x8_SMEM_gpu(double* data,
     gpuErrchk(cudaGetLastError());
     dct4d_w_kernel<<<grid_dims, block_dims>>>(d_output, d_data, U, V, S, T);
     gpuErrchk(cudaGetLastError());
+		gpuErrchk(cudaEventRecord(end_kernels));
 
+    gpuErrchk(cudaEventRecord(start_memwrite));
     gpuErrchk(cudaMemcpy(data, d_data, size_out, cudaMemcpyDeviceToHost)); 
+    gpuErrchk(cudaEventRecord(end_memwrite));
 
     gpuErrchk(cudaEventRecord(stop_event));
     gpuErrchk(cudaEventSynchronize(stop_event));
 
-    float milliseconds = 0.0f;
-    gpuErrchk(cudaEventElapsedTime(&milliseconds, start_event, stop_event));
+    float total_execution_ms = 0.0f;
+    float memory_read_ms = 0.0f;
+    float memory_write_ms = 0.0f;
+		float kernel_execution_ms = 0.0f;
 
-    std::cout << "Kernel execution time with memory transfer with smem: " << milliseconds << "\n";
+    gpuErrchk(cudaEventElapsedTime(&total_execution_ms, start_event, stop_event));
+    gpuErrchk(cudaEventElapsedTime(&memory_read_ms, start_memread, end_memread));
+    gpuErrchk(cudaEventElapsedTime(&memory_write_ms, start_memwrite, end_memwrite));
+		gpuErrchk(cudaEventElapsedTime(&kernel_execution_ms, start_kernels, end_kernels));
+
+    std::cout << "Kernel execution time with memory transfer with smem (ms): " << total_execution_ms << "\n"
+              << "Memory read time (ms): " << memory_read_ms << "\n"
+              << "Memory write time (ms): " << memory_write_ms << "\n"
+							<< "Kernel execution time (ms): " << kernel_execution_ms << "\n";
 
     gpuErrchk(cudaEventDestroy(start_event));
     gpuErrchk(cudaEventDestroy(stop_event));
+    gpuErrchk(cudaEventDestroy(start_memread));
+    gpuErrchk(cudaEventDestroy(end_memread));
+		gpuErrchk(cudaEventDestroy(start_memwrite));
+		gpuErrchk(cudaEventDestroy(end_memwrite));
+		gpuErrchk(cudaEventDestroy(start_kernels));
+		gpuErrchk(cudaEventDestroy(end_kernels));
+
     cudaFree(d_output);
     cudaFree(d_data);
 }
