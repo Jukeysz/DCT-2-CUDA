@@ -7,39 +7,29 @@
 #include <vector>
 #include <string>
 #include <fstream>
-#include <opencv4/opencv2/core.hpp>
-#include <opencv4/opencv2/imgcodecs.hpp>
-#include <opencv4/opencv2/imgproc.hpp>
-#include <opencv4/opencv2/highgui.hpp>
+#include <ranges>
+#include <algorithm>
+#include <iostream>
 
 class LightFieldLoader {
 public:
-    LightFieldLoader(const std::string& directory, int U, int V);
+    LightFieldLoader();
     ~LightFieldLoader() = default;
-
-    bool load();
-    cv::Mat getView(int u, int v) const;
     
     int getHeight() const;
     int getWidth() const;
     int getAngularRows() const;
     int getAngularCols() const;
 
-    void getFlattenedLightField(int channel);
-    std::vector<double> calculateBasisWaves(int dimSize) const;
-    void calculateDctDim();
+    void calculateDct4D(std::string& LFName);
     void exportToCsv();
 
     std::vector<double> flattenedLf;
 
 private:
-    std::string imageDir;
-    int U, V;
-    int H = 0, W = 0;
-    std::vector<std::vector<cv::Mat>> lightfield;
-    std::vector<std::filesystem::path> listSortedPPMs() const;
-    // the 13x13x16x16
-    void getFlattenedSyntheticLF(std::string& csvFolder);
+    int U = 13, V = 13;
+    int H = 434, W = 625;
+    void getFlattenedLightFieldFromFile(std::string& csvFolder);
 };
 
 #endif

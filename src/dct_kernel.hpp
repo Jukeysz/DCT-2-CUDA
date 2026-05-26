@@ -1,5 +1,5 @@
-#ifndef APPLY_DCT1D_7X7X8X8_HPP
-#define APPLY_DCT1D_7X7X8X8_HPP
+#pragma once
+
 #include "LightFieldLoader.hpp"
 
 #ifdef __cplusplus
@@ -7,12 +7,10 @@ extern "C" {
 #endif
 
 
-void apply_dct1d_7x7x8x8_gpu(double *data,
+void apply_dct_gpu(double *data,
                     int U, int V, int S, int T);
 
 
 #ifdef __cplusplus
 }
-#endif
-
 #endif

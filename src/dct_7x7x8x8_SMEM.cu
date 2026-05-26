@@ -1,5 +1,5 @@
 #include <cuda_runtime.h>
-#include "apply_dct1d_7x7x8x8.hpp"
+#include "dct_kernel.hpp"
 #include <time.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -43,18 +43,42 @@ __constant__ double BASIS8[8 * 8] =
 __global__ void dct4d_x_kernel(const double* d_input, double* d_output,
                              int W, int Z, int Y, int X)
 {
-    double normalizer = 1.9685019685029528;
+    const double normalizer = 1.9685019685029528;
+    const int block_size = 3136;
 
-    int ANGULAR_DIM = 7;
-    int SPATIAL_DIM = 8;
+    const int ANGULAR_DIM = 7;
+    const int SPATIAL_DIM = 8;
 
-    int X_stride = 1;         
-    int Y_stride = X;         
-    int Z_stride = Y * X;     
-    int W_stride = Z * Y * X;
+    const int ANGULAR_OFFSET_Z = 6;
+    const int ANGULAR_OFFSET_W = 6;
+
+    const int X_stride = 1;         
+    const int Y_stride = X;         
+    const int Z_stride = Y * X;     
+    const int W_stride = Z * Y * X;
+
+    const int relative_X_stride = 1;
+    const int relative_Y_stride = SPATIAL_DIM;
+    const int relative_Z_stride = SPATIAL_DIM*SPATIAL_DIM;
+    const int relative_W_stride = ANGULAR_DIM*SPATIAL_DIM*SPATIAL_DIM;
 
     int macroblock_x = blockIdx.x * 31;
     int macroblock_y = blockIdx.y * 31;
+
+    /*
+        Declarar memória compartilhada 8x8x8x8
+
+        for das 3 posições index i
+        for da 3 posições index j
+
+        carrega na memória compartilhada
+
+        sincroniza 1 vez
+
+
+    */
+
+    __shared__ double d_input_smem[8][9];
 
     int positions[3] = {7, 15, 23};
     for (int i = 0; i < 3; ++i) {
@@ -67,34 +91,31 @@ __global__ void dct4d_x_kernel(const double* d_input, double* d_output,
             int global_x = subblock_x + threadIdx.x;
             int global_y = subblock_y + threadIdx.y;
 
-            if (global_x >= X || global_y >= Y) return;
-
-            int ANGULAR_OFFSET_Z = 6;
-            int ANGULAR_OFFSET_W = 6;
+            bool in_bounds = (global_x < X && global_y < Y);
 
             for (int z = 0; z < ANGULAR_DIM; ++z) {
                 int global_z = ANGULAR_OFFSET_Z + z;
                 for (int w = 0; w < ANGULAR_DIM; ++w) {
                     int global_w = ANGULAR_OFFSET_W + w;
 
-                    double sum = 0.0;
-                    for (int x_in_local = 0; x_in_local < SPATIAL_DIM; ++x_in_local) {
-                        // int x_in_global = block_offset_x + x_in_local;
-                        int x_in_global = subblock_x + x_in_local;
-
-                        int input_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + x_in_global*X_stride;
-
-                        int basis_idx = threadIdx.x * SPATIAL_DIM + x_in_local;
-
-                        sum += d_input[input_idx] * BASIS8[basis_idx];
+                    if (in_bounds) {
+                        int input_idx = global_w * W_stride + global_z * Z_stride + global_y*Y_stride + global_x *X_stride;
+                        d_input_smem[threadIdx.y][threadIdx.x] = d_input[input_idx];
                     }
 
-                    // int x_out_global = block_offset_x + tx;
-                    int x_out_global = subblock_x + threadIdx.x;
+                    __syncthreads();
 
-                    int output_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + x_out_global*X_stride;
+                    if (in_bounds) {
+                        double sum = 0.0;
+                        for (int x_in_local = 0; x_in_local < SPATIAL_DIM; ++x_in_local) {
+                            sum += d_input_smem[threadIdx.y][x_in_local] * BASIS8[threadIdx.x * SPATIAL_DIM + x_in_local];
+                        }
 
-                    d_output[output_idx] = sum * normalizer;
+                        int output_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+                        d_output[output_idx] = sum * normalizer;
+                    }
+
+                    __syncthreads();
                 }
             }
         }
@@ -116,6 +137,8 @@ __global__ void dct4d_y_kernel(const double* d_input, double* d_output,
     int macroblock_x = blockIdx.x * 31;
     int macroblock_y = blockIdx.y * 31;
 
+    __shared__ double d_input_smem[8][9];
+
     int positions[3] = {7, 15, 23};
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -132,27 +155,33 @@ __global__ void dct4d_y_kernel(const double* d_input, double* d_output,
             int ANGULAR_OFFSET_Z = 6;
             int ANGULAR_OFFSET_W = 6;
 
+            bool in_bounds = (global_x < X && global_y < Y);
+
             for (int z = 0; z < ANGULAR_DIM; ++z) {
                 int global_z = ANGULAR_OFFSET_Z + z;
                 for (int w = 0; w < ANGULAR_DIM; ++w) {
                     int global_w = ANGULAR_OFFSET_W + w;
 
-                    double sum = 0.0;
-                    for (int y_in_local = 0; y_in_local < SPATIAL_DIM; ++y_in_local) {
-                        // int y_in_global = block_offset_y + y_in_local;
-                        int y_in_global = subblock_y + y_in_local;
-
-                        int input_idx = global_w*W_stride + global_z*Z_stride + y_in_global*Y_stride + global_x*X_stride;
-                        int basis_idx = threadIdx.y * SPATIAL_DIM + y_in_local;
-
-                        sum += d_input[input_idx] * BASIS8[basis_idx];
+                    // Load to smem
+                    if (in_bounds) {
+                        int input_idx = global_z*Z_stride + global_w*W_stride + global_y*Y_stride +global_x*X_stride;
+                        d_input_smem[threadIdx.y][threadIdx.x] = d_input[input_idx];
                     }
 
-                    // int y_out_global = block_offset_y + ty;
-                    int y_out_global = subblock_y + threadIdx.y;
-                    int output_idx = global_w*W_stride + global_z*Z_stride + y_out_global*Y_stride + global_x*X_stride;
+                    __syncthreads();
 
-                    d_output[output_idx] = sum * normalizer;
+                    if (in_bounds) {
+                        double sum = 0.0;
+                        for (int y_in_local = 0; y_in_local < SPATIAL_DIM; ++y_in_local) {
+                            int basis_idx = threadIdx.y * SPATIAL_DIM + y_in_local;
+                            sum += d_input_smem[y_in_local][threadIdx.x] * BASIS8[basis_idx];
+                        }
+                        int output_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+
+                        d_output[output_idx] = sum * normalizer;
+                    }
+
+                    __syncthreads();
                 }
             }
         }
@@ -174,6 +203,8 @@ __global__ void dct4d_z_kernel(const double* d_input, double* d_output,
     int macroblock_x = blockIdx.x * 31;
     int macroblock_y = blockIdx.y * 31;
 
+    __shared__ double d_input_smem[8][8][8][9];
+
     int positions[3] = {7, 15, 23};
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -190,24 +221,49 @@ __global__ void dct4d_z_kernel(const double* d_input, double* d_output,
             int ANGULAR_OFFSET_Z = 6;
             int ANGULAR_OFFSET_W = 6;
 
+            bool in_bounds = (global_x < X && global_y < Y);
+
+            if (in_bounds) {
+                for (int k = 0; k < ANGULAR_DIM; ++k) {
+                    int global_w = ANGULAR_OFFSET_W + k;
+
+                    for (int l = 0; l <  ANGULAR_DIM; ++l) {
+                        int global_z = ANGULAR_OFFSET_Z + l;
+                        int input_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+                        d_input_smem[k][l][threadIdx.y][threadIdx.x] = d_input[input_idx];
+                    }
+                }
+            }
+
+            __syncthreads();
+
             for (int w = 0; w < ANGULAR_DIM; ++w) {
                 int global_w = ANGULAR_OFFSET_W + w;
                 for (int z_out = 0; z_out < ANGULAR_DIM; ++z_out) {
-                    int global_z_out = ANGULAR_OFFSET_Z + z_out;
-                    double sum = 0.0;
+                    int global_z = ANGULAR_OFFSET_Z + z_out;
 
-                    for (int z_in = 0; z_in < ANGULAR_DIM; ++z_in) {
-                        int global_z_in = ANGULAR_OFFSET_Z + z_in;
-                        int input_idx = global_w*W_stride + global_z_in*Z_stride + global_y*Y_stride + global_x*X_stride;
+                    if (in_bounds) {
+                        double sum = 0.0;
 
-                        int basis_idx = z_out * ANGULAR_DIM + z_in;
-                        
-                        sum += d_input[input_idx] * BASIS7[basis_idx];
+                        for (int z_in = 0; z_in < ANGULAR_DIM; ++z_in) {
+                            int global_z_in = ANGULAR_OFFSET_Z + z_in;
+
+                            int input_idx = global_w*W_stride + global_z_in*Z_stride + global_y*Y_stride + global_x*X_stride;
+
+                            int basis_idx = z_out * ANGULAR_DIM + z_in;
+                            
+                            sum += d_input_smem[w][z_in][threadIdx.y][threadIdx.x] * BASIS7[basis_idx];
+                        }
+
+                        int output_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+
+                        d_output[output_idx] = sum * normalizer;
                     }
 
-                    int output_idx = global_w*W_stride + global_z_out*Z_stride + global_y*Y_stride + global_x*X_stride;
-
-                    d_output[output_idx] = sum * normalizer;
+                    // Quem garante que as outras threads do mesmo bloco terminaram seus coeficientes entre todas as vistas 
+                    // para que assim possamos começar a carregar as amostras da próxima posição relativa?
+                    // Provavelmente preciso de sincronização
+                    __syncthreads();
                 }
             }
         }
@@ -234,6 +290,8 @@ __global__ void dct4d_w_kernel(const double* d_input, double* d_output,
 
     int macroblock_x = blockIdx.x * 31;
     int macroblock_y = blockIdx.y * 31;
+
+    __shared__ double d_input_smem[8][8][8][9];
 
     int positions[3] = {7, 15, 23};
     for (int i = 0; i < 3; ++i) {
@@ -265,30 +323,47 @@ __global__ void dct4d_w_kernel(const double* d_input, double* d_output,
             do respectivo thread dependendo da iteração de vista.
             ==========================================================================================
             */
+            bool in_bounds = (global_x < X && global_y < Y);
+
+            if (in_bounds) {
+                for (int k = 0; k < ANGULAR_DIM; ++k) {
+                    int global_w = ANGULAR_OFFSET_W + k;
+                    for (int l = 0; l < ANGULAR_DIM; ++l) {
+                        int global_z = ANGULAR_OFFSET_Z + l;
+                        
+                        int input_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+                        d_input_smem[k][l][threadIdx.y][threadIdx.x] = d_input[input_idx];
+                    }
+                }
+            }
+
+            __syncthreads();
 
             for (int z = 0; z < ANGULAR_DIM; ++z) {
                 int global_z = ANGULAR_OFFSET_Z + z;
                 for (int w_out = 0; w_out < ANGULAR_DIM; ++w_out) {
-                    int global_w_out = ANGULAR_OFFSET_W + w_out;
+                    int global_w = ANGULAR_OFFSET_W + w_out;
 
-                    double sum = 0.0;
-                    for (int w_in = 0; w_in < ANGULAR_DIM; ++w_in) {
-                        int global_w_in = ANGULAR_OFFSET_W + w_in;
-                        int input_idx = global_w_in*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
-                        int basis_idx = w_out * ANGULAR_DIM + w_in;
+                    if (in_bounds) {
+                        double sum = 0.0;
+                        for (int w_in = 0; w_in < ANGULAR_DIM; ++w_in) {
+                            int basis_idx = w_out * ANGULAR_DIM + w_in;
 
-                        sum += d_input[input_idx] * BASIS7[basis_idx];
+                            sum += d_input_smem[w_in][z][threadIdx.y][threadIdx.x] * BASIS7[basis_idx];
+                        }
+
+                        int output_idx = global_w*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
+                        d_output[output_idx] = sum * normalizer;
                     }
-                    int output_idx = global_w_out*W_stride + global_z*Z_stride + global_y*Y_stride + global_x*X_stride;
 
-                    d_output[output_idx] = sum * normalizer;
+                    __syncthreads();
                 }
             }
         }
     }
 }
 
-void apply_dct1d_7x7x8x8_gpu(double* data,
+void apply_dct_gpu(double* data,
                      int U, int V, int S, int T) {
     double *d_output, *d_data;
 
@@ -316,17 +391,15 @@ void apply_dct1d_7x7x8x8_gpu(double* data,
     // gpuErrchk(cudaDeviceSynchronize());
 
     // Timed run
-    
     cudaEvent_t start_event, stop_event, start_memread, end_memread, start_memwrite, end_memwrite, start_kernels, end_kernels;
-
     gpuErrchk(cudaEventCreate(&start_event));
     gpuErrchk(cudaEventCreate(&stop_event));
-		gpuErrchk(cudaEventCreate(&start_memread));
-		gpuErrchk(cudaEventCreate(&end_memread));
-		gpuErrchk(cudaEventCreate(&start_memwrite));
-		gpuErrchk(cudaEventCreate(&end_memwrite));
-		gpuErrchk(cudaEventCreate(&start_kernels));
-		gpuErrchk(cudaEventCreate(&end_kernels));
+    gpuErrchk(cudaEventCreate(&start_memread));
+    gpuErrchk(cudaEventCreate(&end_memread));
+    gpuErrchk(cudaEventCreate(&start_memwrite));
+    gpuErrchk(cudaEventCreate(&end_memwrite));
+    gpuErrchk(cudaEventCreate(&start_kernels));
+    gpuErrchk(cudaEventCreate(&end_kernels));
 
     gpuErrchk(cudaEventRecord(start_event));
 
@@ -360,9 +433,9 @@ void apply_dct1d_7x7x8x8_gpu(double* data,
     gpuErrchk(cudaEventElapsedTime(&total_execution_ms, start_event, stop_event));
     gpuErrchk(cudaEventElapsedTime(&memory_read_ms, start_memread, end_memread));
     gpuErrchk(cudaEventElapsedTime(&memory_write_ms, start_memwrite, end_memwrite));
-		gpuErrchk(cudaEventElapsedTime(&kernel_execution_ms, start_kernels, end_kernels));
+    gpuErrchk(cudaEventElapsedTime(&kernel_execution_ms, start_kernels, end_kernels));
 
-    std::cout << "Kernel execution time with memory transfer with only gmem (ms): " << total_execution_ms << "\n"
+    std::cout << "Kernel 7x7x8x8 execution time with memory transfer with smem (ms): " << total_execution_ms << "\n"
               << "Memory read time (ms): " << memory_read_ms << "\n"
               << "Memory write time (ms): " << memory_write_ms << "\n"
 							<< "Kernel execution time (ms): " << kernel_execution_ms << "\n";
@@ -371,10 +444,10 @@ void apply_dct1d_7x7x8x8_gpu(double* data,
     gpuErrchk(cudaEventDestroy(stop_event));
     gpuErrchk(cudaEventDestroy(start_memread));
     gpuErrchk(cudaEventDestroy(end_memread));
-		gpuErrchk(cudaEventDestroy(start_memwrite));
-		gpuErrchk(cudaEventDestroy(end_memwrite));
-		gpuErrchk(cudaEventDestroy(start_kernels));
-		gpuErrchk(cudaEventDestroy(end_kernels));
+    gpuErrchk(cudaEventDestroy(start_memwrite));
+    gpuErrchk(cudaEventDestroy(end_memwrite));
+    gpuErrchk(cudaEventDestroy(start_kernels));
+    gpuErrchk(cudaEventDestroy(end_kernels));
 
     cudaFree(d_output);
     cudaFree(d_data);

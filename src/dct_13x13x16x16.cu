@@ -1,5 +1,5 @@
 #include <cuda_runtime.h>
-#include "apply_dct1d.hpp"
+#include "dct_kernel.hpp"
 #include <time.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -266,7 +266,7 @@ __global__ void dct4d_w_kernel(const double* d_input, double* d_output,
     }
 }
 
-void apply_dct1d_gpu(double* data,
+void apply_dct_gpu(double* data,
                      int U, int V, int S, int T) {
     double *d_output, *d_data;
 
@@ -338,7 +338,7 @@ void apply_dct1d_gpu(double* data,
     gpuErrchk(cudaEventElapsedTime(&memory_write_ms, start_memwrite, end_memwrite));
     gpuErrchk(cudaEventElapsedTime(&kernel_execution_ms, start_kernels, end_kernels));
 
-    std::cout << "Kernel execution time with memory transfer with smem (ms): " << total_execution_ms << "\n"
+    std::cout << "Kernel 13x13x16x16 execution time with memory transfer (ms): " << total_execution_ms << "\n"
               << "Memory read time (ms): " << memory_read_ms << "\n"
               << "Memory write time (ms): " << memory_write_ms << "\n"
 							<< "Kernel execution time (ms): " << kernel_execution_ms << "\n";

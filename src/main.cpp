@@ -1,49 +1,26 @@
 #include "LightFieldLoader.hpp"
-#include "apply_dct1d.hpp"
 #include <iostream>
 #include <time.h>
-#include <stdio.h>
 
-double get_time() {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec * 1e-9;
-}
+int main(int argc, char *argv[]) {
+    if (argc != 2) {
+        std::cerr << "Usage: ./<executable> <LightFieldName>\n"
+                  << "Available LFs: Danger, Bikes, Fountain, Stone_Pillars_Outside\n"
+                  << "Those are part of Lenslet dataset, the standard dimensions are 13x13x434x625" << std::endl;
+        return 1;
+    }
 
-int main() {
-    LightFieldLoader lf("../../reduced_data", 13, 13);
+    std::string LFSelected(argv[1]);
+    LightFieldLoader lf;
 
-    lf.calculateDctDim();
+    std::cout << "LF name: "  << LFSelected << "\n";
+    std::cout << "LF dims: " << lf.getAngularRows() << "x" << lf.getAngularCols() << "x" << lf.getHeight() << "x" << lf.getWidth() << "\n";
+
+    lf.calculateDct4D(LFSelected);
+    std::cout << "Calculated DCT" << std::endl;
 
     lf.exportToCsv();
     std::cout << "Exported to CSV" << std::endl;
-
-    /*
-    std::ofstream out1("coefs16.csv");
-    out1 << "__constant__ float BASIS16[16 * 16] = {\n";
-    auto basis16 = lf.calculateBasisWaves(16);
-    for (auto i = 1; i < 257; ++i) {
-        out1 << basis16[i - 1] << ",";
-
-        if (i % 60 == 0) {
-            out1 << "\n";
-        }
-    }
-    out1 << "};\n";
-
-    std::ofstream out2("coefs13.csv");
-    out2 << "__constant__ float BASIS13[13 * 13] = {\n";
-    auto basis13 = lf.calculateBasisWaves(13);
-
-    for (auto i = 1; i < 170; ++i) {
-        out2 << basis13[i - 1] << ",";
-
-        if (i % 60 == 0) {
-            out2 << "\n";
-        }
-    }
-    out2 << "};\n";
-    */
 
     return 0;
 }

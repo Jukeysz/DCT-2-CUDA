@@ -8,19 +8,11 @@ set(CMAKE_CUDA_ARCHITECTURES 86)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Find OpenCV package
-find_package(OpenCV REQUIRED)
-if(NOT OpenCV_FOUND)
-    message(FATAL_ERROR "OpenCV not found. Please install OpenCV.")
-endif()
-
-# Find CUDA
 find_package(CUDA REQUIRED)
 if(NOT CUDA_FOUND)
     message(FATAL_ERROR "CUDA not found. Please install CUDA.")
 endif()
 
-# Add source files
 set(SOURCE_FILES
     LightFieldLoader.cpp
     main.cpp
@@ -28,19 +20,18 @@ set(SOURCE_FILES
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Add CUDA files
-set(CUDA_SOURCE_FILES
-    apply_dct1d_7x7x8x8_SMEM.cu
-)
+set(DCT_KERNEL "13X13X16X16" CACHE STRING "Select which kernel to build: 13X13X16X16, 7X7X8X8, 7X7X7X8_SMEM")
+set_property(CACHE DCT_KERNEL PROPERTY STRINGS "13X13X16X16" "7X7X8X8" "7X7X8X8SMEM")
 
-# Create executable
+if(DCT_KERNEL STREQUAL "13X13X16X16")
+    set(CUDA_SOURCE_FILES dct_13x13x16x16.cu)
+elseif(DCT_KERNEL STREQUAL "7X7X8X8")
+    set(CUDA_SOURCE_FILES dct_7x7x8x8.cu)
+elseif(DCT_KERNEL STREQUAL "7X7X8X8SMEM")
+    set(CUDA_SOURCE_FILES dct_7x7x8x8_SMEM.cu)
+endif()
+
 add_executable(${PROJECT_NAME} ${SOURCE_FILES} ${CUDA_SOURCE_FILES})
-
-# Link OpenCV libraries
-target_link_libraries(${PROJECT_NAME} ${OpenCV_LIBS})
-
-# Include directories
-target_include_directories(${PROJECT_NAME} PRIVATE ${OpenCV_INCLUDE_DIRS})
 
 target_compile_options(${PROJECT_NAME} PRIVATE
     $<$<COMPILE_LANGUAGE:CUDA>:

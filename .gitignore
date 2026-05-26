@@ -23,4 +23,7 @@ Stone_Pillars_Outside/
 synth_data/
 *.csv
 *.o
+*.bak
+*.out
 src/build/
+profiling
