@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 
-void apply_dct_gpu(double *data,
+void apply_dct_gpu(double *data, bool smem,
                     int U, int V, int S, int T);
 
 

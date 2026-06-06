@@ -266,7 +266,7 @@ __global__ void dct4d_w_kernel(const double* d_input, double* d_output,
     }
 }
 
-void apply_dct_gpu(double* data,
+void apply_dct_gpu(double* data, bool smem,
                      int U, int V, int S, int T) {
     double *d_output, *d_data;
 

@@ -3,6 +3,7 @@
 
 
 #define SYNTH_SAMPLE 45841250
+#define SIZES 2
 
 namespace fs = std::filesystem;
 
@@ -38,17 +39,17 @@ void LightFieldLoader::getFlattenedLightFieldFromFile(std::string& imageDir) {
     infile.close();
 }
 
-void LightFieldLoader::calculateDct4D(std::string& LFName) {
-  std::string synth_folder = "../../" + LFName + "/global_lightfield_coordinates.csv";
-  getFlattenedLightFieldFromFile(synth_folder);
+void LightFieldLoader::calculateDct4D(std::string& LFName, bool smem) {
+    std::string synth_folder = "../../" + LFName + "/global_lightfield_coordinates.csv";
+    getFlattenedLightFieldFromFile(synth_folder);
 
-  for (auto& sample : flattenedLf) {
-      sample -= 512;
-  }
+    for (auto& sample : flattenedLf) {
+        sample -= 512;
+    }
 
-  std::cout << "Starting DCT calculation on GPU with the dimensions U: " << U << ", V: " << V << ", H: " << H << ", W: " << W << std::endl;
+    std::cout << "Starting DCT calculation on GPU with the dimensions U: " << U << ", V: " << V << ", H: " << H << ", W: " << W << std::endl;
 
-  apply_dct_gpu(flattenedLf.data(), U, V, H, W);
+    apply_dct_gpu(flattenedLf.data(), smem, U, V, H, W);
 }
 
 void LightFieldLoader::exportToCsv() {

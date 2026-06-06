@@ -21,7 +21,7 @@ public:
     int getAngularRows() const;
     int getAngularCols() const;
 
-    void calculateDct4D(std::string& LFName);
+    void calculateDct4D(std::string& LFName, bool smem);
     void exportToCsv();
 
     std::vector<double> flattenedLf;
